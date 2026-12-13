@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shashka O'yini</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            background-color: #181a1f;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 480px;
+            margin-bottom: 16px;
+            background: #23272f;
+            padding: 12px 18px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+        .status {
+            font-size: 16px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .turn-indicator {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            display: inline-block;
+            border: 2px solid #888;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            width: 100%;
+            max-width: 480px;
+            aspect-ratio: 1 / 1;
+            border: 6px solid #2c313c;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+        .cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .light {
+            background-color: #e2d1b3;
+        }
+        .dark {
+            background-color: #5c4033;
+        }
+        .cell.valid-move {
+            cursor: pointer;
+        }
+        .cell.valid-move::after {
+            content: '';
+            width: 28%;
+            height: 28%;
+            background-color: rgba(34, 197, 94, 0.75);
+            border-radius: 50%;
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.9);
+        }
+        .piece {
+            width: 78%;
+            height: 78%;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+            position: relative;
+        }
+        .piece.white {
+            background: radial-gradient(circle at 30% 30%, #ffffff, #d1d5db);
+            border: 2px solid #9ca3af;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.4);
+        }
+        .piece.black {
+            background: radial-gradient(circle at 30% 30%, #374151, #111827);
+            border: 2px solid #000000;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.6);
+        }
+        .piece.selected {
+            transform: scale(1.1);
+            box-shadow: 0 0 0 3px #facc15, 0 6px 12px rgba(0,0,0,0.5);
+        }
+        .piece.king::before {
+            content: '👑';
+            font-size: 20px;
+            line-height: 1;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="status">
+            <span class="turn-indicator" id="turnIndicator"></span>
+            <span id="statusText">Oqlar navbati</span>
+        </div>
+        <button onclick="initGame()">Qayta boshlash</button>
+    </div>
+
+    <div class="board" id="board"></div>
+
+    <script>
+        const boardEl = document.getElementById('board');
+        const statusText = document.getElementById('statusText');
+        const turnIndicator = document.getElementById('turnIndicator');
+
+        let board = [];
+        let turn = 'white'; // 'white' yoki 'black'
+        let selected = null;
+        let validMoves = [];
+        let mustContinueCapture = false;
+
+        function initGame() {
+            board = Array(8).fill(null).map(() => Array(8).fill(null));
+            turn = 'white';
+            selected = null;
+            validMoves = [];
+            mustContinueCapture = false;
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if ((r + c) % 2 === 1) {
+                        if (r < 3) board[r][c] = { color: 'black', king: false };
+                        else if (r > 4) board[r][c] = { color: 'white', king: false };
+                    }
+                }
+            }
+            updateStatus();
+            render();
+        }
+
+        function updateStatus(winner = null) {
+            if (winner) {
+                statusText.textContent = winner === 'white' ? "Oqlar g'alaba qozondi!" : "Qoralar g'alaba qozondi!";
+                turnIndicator.style.background = winner === 'white' ? '#ffffff' : '#111827';
+                return;
+            }
+            statusText.textContent = turn === 'white' ? "Oqlar navbati" : "Qoralar navbati";
+            turnIndicator.style.background = turn === 'white' ? '#ffffff' : '#111827';
+        }
+
+        function isInside(r, c) {
+            return r >= 0 && r < 8 && c >= 0 && c < 8;
+        }
+
+        // Bitta dona uchun yurish va urishlarni hisoblash
+        function getPieceMoves(r, c, piece) {
+            let captures = [];
+            let normals = [];
+            const dirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+
+            if (!piece.king) {
+                // Oddiy tosh uchun urish (barcha 4 diagonal bo'yicha)
+                for (let [dr, dc] of dirs) {
+                    let midR = r + dr, midC = c + dc;
+                    let endR = r + 2 * dr, endC = c + 2 * dc;
+                    if (isInside(endR, endC) && board[midR][midC] && board[midR][midC].color !== piece.color && !board[endR][endC]) {
+                        captures.push({ toR: endR, toC: endC, captured: { r: midR, c: midC } });
+                    }
+                }
+                // Oddiy yurish (faqat oldinga)
+                let forwardDirs = piece.color === 'white' ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]];
+                for (let [dr, dc] of forwardDirs) {
+                    let nr = r + dr, nc = c + dc;
+                    if (isInside(nr, nc) && !board[nr][nc]) {
+                        normals.push({ toR: nr, toC: nc, captured: null });
+                    }
+                }
+            } else {
+                // Damka (Qirolicha) uchun uzoq masofaga yurish va urish
+                for (let [dr, dc] of dirs) {
+                    let step = 1;
+                    let enemyFound = null;
+                    while (true) {
+                        let nr = r + dr * step;
+                        let nc = c + dc * step;
+                        if (!isInside(nr, nc)) break;
+
+                        let target = board[nr][nc];
+                        if (!target) {
+                            if (!enemyFound) {
+                                normals.push({ toR: nr, toC: nc, captured: null });
+                            } else {
+                                captures.push({ toR: nr, toC: nc, captured: enemyFound });
+                            }
+                        } else if (target.color === piece.color) {
+                            break;
+                        } else {
+                            if (enemyFound) break; // Ketma-ket ikkita raqib ustidan sakrab bo'lmaydi
+                            enemyFound = { r: nr, c: nc };
+                        }
+                        step++;
+                    }
+                }
+            }
+            return { captures, normals };
+        }
+
+        // Butun jamoa uchun majburiy urish bor-yo'qligini tekshirish
+        function hasAnyCapture(color) {
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (board[r][c] && board[r][c].color === color) {
+                        if (getPieceMoves(r, c, board[r][c]).captures.length > 0) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function selectPiece(r, c) {
+            if (mustContinueCapture) return; // Zanjirli urish paytida boshqa toshni tanlab bo'lmaydi
+            const piece = board[r][c];
+            if (!piece || piece.color !== turn) return;
+
+            const mandatoryCapture = hasAnyCapture(turn);
+            const { captures, normals } = getPieceMoves(r, c, piece);
+
+            if (mandatoryCapture && captures.length === 0) return;
+
+            selected = { r, c };
+            validMoves = mandatoryCapture ? captures : normals;
+            render();
+        }
+
+        function executeMove(move) {
+            const { r, c } = selected;
+            const piece = board[r][c];
+
+            board[move.toR][move.toC] = piece;
+            board[r][c] = null;
+
+            if (move.captured) {
+                board[move.captured.r][move.captured.c] = null;
+            }
+
+            // Damkaga aylanish tekshiruvi
+            if ((piece.color === 'white' && move.toR === 0) || (piece.color === 'black' && move.toR === 7)) {
+                piece.king = true;
+            }
+
+            // Zanjirli (ketma-ket) urish tekshiruvi
+            if (move.captured) {
+                const nextCaptures = getPieceMoves(move.toR, move.toC, piece).captures;
+                if (nextCaptures.length > 0) {
+                    selected = { r: move.toR, c: move.toC };
+                    validMoves = nextCaptures;
+                    mustContinueCapture = true;
+                    render();
+                    return;
+                }
+            }
+
+            // Navbatni almashtirish
+            mustContinueCapture = false;
+            selected = null;
+            validMoves = [];
+            turn = turn === 'white' ? 'black' : 'white';
+
+            if (checkWin()) return;
+            updateStatus();
+            render();
+        }
+
+        function checkWin() {
+            let canMove = false;
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (board[r][c] && board[r][c].color === turn) {
+                        const { captures, normals } = getPieceMoves(r, c, board[r][c]);
+                        if (captures.length > 0 || normals.length > 0) {
+                            canMove = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!canMove) {
+                const winner = turn === 'white' ? 'black' : 'white';
+                updateStatus(winner);
+                render();
+                return true;
+            }
+            return false;
+        }
+
+        function render() {
+            boardEl.innerHTML = '';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+
+                    const move = validMoves.find(m => m.toR === r && m.toC === c);
+                    if (move) {
+                        cell.classList.add('valid-move');
+                        cell.onclick = () => executeMove(move);
+                    }
+
+                    const piece = board[r][c];
+                    if (piece) {
+                        const pEl = document.createElement('div');
+                        pEl.className = `piece ${piece.color} ${piece.king ? 'king' : ''}`;
+                        if (selected && selected.r === r && selected.c === c) {
+                            pEl.classList.add('selected');
+                        }
+                        pEl.onclick = (e) => {
+                            e.stopPropagation();
+                            selectPiece(r, c);
+                        };
+                        cell.appendChild(pEl);
+                    }
+                    boardEl.appendChild(cell);
+                }
+            }
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
